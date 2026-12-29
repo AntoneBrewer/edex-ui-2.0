@@ -177,7 +177,12 @@ class Terminal {
             let sockHost = opts.host || "127.0.0.1";
             let sockPort = this.port;
 
-            this.socket = new WebSocket("ws://"+sockHost+":"+sockPort);
+            // A per-session process-local capability is obtained only through the desktop IPC.
+            this.Ipc.invoke("terminal-capability", sockPort).then(token => {
+                this.socket = new WebSocket("ws://"+sockHost+":"+sockPort+"/?token="+encodeURIComponent(token));
+                this._wireSocket();
+            }).catch(e => { console.error("Terminal connection unavailable:", e.message); });
+            this._wireSocket = () => {
             this.socket.onopen = () => {
                 let attachAddon = new AttachAddon(this.socket);
                 this.term.loadAddon(attachAddon);
@@ -218,6 +223,8 @@ class Terminal {
                     });
                 }
             });
+
+            };
 
             let parent = document.getElementById(opts.parentId);
             parent.addEventListener("wheel", e => {
@@ -284,11 +291,11 @@ class Terminal {
             };
 
             this.write = cmd => {
-                this.socket.send(cmd);
+                if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(cmd);
             };
 
             this.writelr = cmd => {
-                this.socket.send(cmd+"\r");
+                if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(cmd+"\r");
                 if (window.aiCopilot && typeof window.aiCopilot.onTerminalInput === "function") {
                     try { window.aiCopilot.onTerminalInput(cmd); } catch (err) {}
                 }
@@ -316,6 +323,7 @@ class Terminal {
 
             this.renderer = null;
             this.port = opts.port || 3000;
+            this.capability = require("./terminal-auth").capability();
 
             this._closed = false;
             this.onclosed = () => {};
@@ -429,15 +437,10 @@ class Terminal {
             });
 
             this.wss = new this.Websocket({
+                host: "127.0.0.1",
                 port: this.port,
                 clientTracking: true,
-                verifyClient: info => {
-                    if (this.wss.clients.length >= 1) {
-                        return false;
-                    } else {
-                        return true;
-                    }
-                }
+                verifyClient: info => require("./terminal-auth").authorize(info, this.capability, this.wss.clients.length)
             });
             this.Ipc.on("terminal_channel-"+this.port, (e, ...args) => {
                 switch(args[0]) {

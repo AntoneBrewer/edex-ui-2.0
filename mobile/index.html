@@ -1,108 +1,61 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1, viewport-fit=cover"
-    />
-    <meta name="theme-color" content="#000000" />
-    <title>eDEX-UI</title>
-    <style>
-      :root {
-        color-scheme: dark;
-        font-family: "Courier New", monospace;
-        --accent: #00fff2;
-        --panel: rgba(0, 255, 242, 0.08);
-      }
-
-      * {
-        box-sizing: border-box;
-      }
-
-      body {
-        align-items: center;
-        background:
-          linear-gradient(rgba(0, 255, 242, 0.04) 1px, transparent 1px),
-          linear-gradient(90deg, rgba(0, 255, 242, 0.04) 1px, transparent 1px),
-          #000;
-        background-size: 24px 24px;
-        color: var(--accent);
-        display: flex;
-        justify-content: center;
-        margin: 0;
-        min-height: 100vh;
-        padding: max(24px, env(safe-area-inset-top)) 24px
-          max(24px, env(safe-area-inset-bottom));
-      }
-
-      main {
-        border: 1px solid var(--accent);
-        box-shadow: 0 0 24px rgba(0, 255, 242, 0.2);
-        max-width: 680px;
-        padding: clamp(24px, 6vw, 48px);
-        width: 100%;
-      }
-
-      h1 {
-        font-size: clamp(2rem, 10vw, 4rem);
-        letter-spacing: 0.12em;
-        margin: 0 0 8px;
-      }
-
-      .platform {
-        border-bottom: 1px solid var(--accent);
-        letter-spacing: 0.3em;
-        margin-bottom: 32px;
-        opacity: 0.7;
-        padding-bottom: 16px;
-        text-transform: uppercase;
-      }
-
-      .status {
-        background: var(--panel);
-        border-left: 4px solid var(--accent);
-        line-height: 1.6;
-        padding: 16px;
-      }
-
-      dl {
-        display: grid;
-        gap: 12px;
-        grid-template-columns: auto 1fr;
-        margin: 32px 0 0;
-      }
-
-      dt {
-        opacity: 0.65;
-      }
-
-      dd {
-        margin: 0;
-        text-align: right;
-      }
-    </style>
-  </head>
-  <body>
-    <main>
-      <h1>eDEX-UI</h1>
-      <div class="platform">Android interface</div>
-      <p class="status">
-        Mobile runtime online. Desktop terminal and hardware telemetry require
-        the Electron desktop builds.
-      </p>
-      <dl>
-        <dt>Architecture</dt>
-        <dd id="architecture">Detecting</dd>
-        <dt>Platform</dt>
-        <dd>Android</dd>
-        <dt>Status</dt>
-        <dd>Ready</dd>
-      </dl>
-    </main>
-    <script>
-      document.getElementById("architecture").textContent =
-        navigator.userAgent.includes("x86_64") ? "x64" : "ARM64";
-    </script>
-  </body>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; media-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>eDEX-UI Mobile</title>
+  <link rel="stylesheet" href="vendor/xterm.css">
+  <link rel="stylesheet" href="app.css">
+  <script src="vendor/xterm.js" defer></script>
+  <script src="vendor/addon-fit.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+<header><strong>eDEX-UI</strong><span>ANDROID // TERMUX</span><time id="clock"></time></header>
+<main>
+  <section class="panel setup" id="setup">
+    <h2>Local terminal</h2>
+    <p>Connect to your own Termux shell on this device over encrypted loopback SSH. No root or remote host is required.</p>
+    <details open><summary>One-time setup in Termux</summary>
+      <p>Install OpenSSH, set a unique password, and copy your username and public ECDSA host key:</p>
+      <pre>pkg install openssh
+passwd
+whoami
+cat "$PREFIX/etc/ssh/ssh_host_ecdsa_key.pub"</pre>
+      <p>Start the server in Termux with the following command (stop any previous server first). Keep the session running. Stop it with Ctrl+C when finished:</p>
+      <pre>sshd -D -p 8022 -o ListenAddress=127.0.0.1 -o AllowTcpForwarding=no -o X11Forwarding=no -o PasswordAuthentication=yes</pre>
+      <button id="open-termux" type="button">Open Termux</button>
+      <p>The key is public; never paste a private key. Passwords are held only for a live connection and are not saved.</p>
+    </details>
+    <form id="connect-form">
+      <label>Termux username <input id="user" required autocomplete="username" maxlength="64" placeholder="u0_a123"></label>
+      <label>Password <input id="password" type="password" required autocomplete="off" maxlength="1024"></label>
+      <label>ECDSA public host key <textarea id="host-key" required rows="2" autocomplete="off" maxlength="1024" placeholder="ecdsa-sha2-nistp256 AAAA…"></textarea></label>
+      <button id="connect" type="submit">Connect / New terminal</button>
+    </form>
+    <p id="status" role="status" aria-live="polite">Disconnected</p>
+  </section>
+  <section class="panel workspace">
+    <div class="toolbar"><h2>Terminals</h2><button id="close-tab" disabled>Close active</button><button id="fullscreen">Fullscreen</button></div>
+    <div id="tabs" role="tablist" aria-label="Terminal sessions"></div>
+    <div id="terminals"><p id="empty">Connect to Termux to open a real shell.</p></div>
+    <div id="keys" aria-label="Terminal shortcut keys">
+      <button data-key="esc">Esc</button><button data-key="tab">Tab</button><button data-key="ctrlc">Ctrl+C</button><button data-key="ctrld">Ctrl+D</button>
+      <button data-key="up">↑</button><button data-key="down">↓</button><button data-key="left">←</button><button data-key="right">→</button>
+    </div>
+  </section>
+  <aside class="panel">
+    <h2>System monitor</h2><dl id="metrics"><dt>Device</dt><dd>Checking…</dd></dl>
+    <p class="muted">Android restricts host CPU load, CPU temperatures and network-peer enumeration. Unavailable readings are not simulated.</p>
+    <h2>File browser</h2>
+    <p class="muted">Read-only Termux SFTP directory view. Follows valid OSC 7 directory updates when supported by your shell.</p>
+    <form id="files-form"><label>Directory <input id="file-path" value="." maxlength="4096"></label><button>Browse</button></form>
+    <p id="file-status" role="status">Connect a terminal first.</p><ul id="files"></ul>
+    <h2>Appearance</h2><label>Theme <select id="theme"><option>tron</option><option>blade</option><option>tron-disrupted</option><option>cyborg</option><option>navy</option></select></label>
+    <label class="checkbox"><input type="checkbox" id="sound"> Keystroke sound</label>
+  </aside>
+</main>
+</body>
 </html>

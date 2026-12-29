@@ -52,21 +52,26 @@ jobs:
       - name: Install Android platform
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Install dependencies (no Electron binary needed for Android)
+        run: npm ci --ignore-scripts
+
+      - name: Run mobile and terminal authentication tests
+        run: npm run test:mobile
 
       - name: Synchronize Android project
         run: npm run android:sync
 
       - name: Build Android APKs
         working-directory: android
-        run: chmod +x gradlew && ./gradlew assembleDebug
+        run: chmod +x gradlew && ./gradlew :app:testDebugUnitTest :app:assembleDebug
 
       - name: Name Android packages
         run: |
           mkdir -p artifacts
           find android/app/build/outputs/apk -name "*arm64-v8a*debug*.apk" -exec cp {} artifacts/eDEX-UI-Android-arm64.apk \;
           find android/app/build/outputs/apk -name "*x86_64*debug*.apk" -exec cp {} artifacts/eDEX-UI-Android-x64.apk \;
+          test -s artifacts/eDEX-UI-Android-arm64.apk
+          test -s artifacts/eDEX-UI-Android-x64.apk
 
       - name: Upload Android ARM64 package
         uses: actions/upload-artifact@v4
