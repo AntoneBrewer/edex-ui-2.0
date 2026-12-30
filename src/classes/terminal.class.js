@@ -181,7 +181,10 @@ class Terminal {
             this.Ipc.invoke("terminal-capability", sockPort).then(token => {
                 this.socket = new WebSocket("ws://"+sockHost+":"+sockPort+"/?token="+encodeURIComponent(token));
                 this._wireSocket();
-            }).catch(e => { console.error("Terminal connection unavailable:", e.message); });
+            }).catch(e => {
+                console.error("Terminal connection unavailable:", e.message);
+                if (this.onclose) this.onclose(e);
+            });
             this._wireSocket = () => {
             this.socket.onopen = () => {
                 let attachAddon = new AttachAddon(this.socket);

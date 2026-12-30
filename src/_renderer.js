@@ -604,8 +604,9 @@ window.focusShellTab = number => {
                 };
 
                 document.getElementById("shell_tab"+number).innerHTML = `<p>::${port}</p>`;
+                const spawnedTerminal = window.term[number];
                 setTimeout(() => {
-                    window.focusShellTab(number);
+                    if (window.term[number] === spawnedTerminal) window.focusShellTab(number);
                 }, 500);
             }
         });

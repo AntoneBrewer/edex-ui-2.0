@@ -115,9 +115,15 @@ function createSession(id) {
 async function browse(session,path) {
     if(!session || active!==session.id) return;
     const seq=++session.browseSeq;
+    $('files').replaceChildren();
     $('file-status').textContent='Loading…';
+    // Allow at most one native listing per session; only the newest queued request runs.
+    if(session.browsePending) await session.browsePending.catch(()=>{});
+    if(active!==session.id||session.browseSeq!==seq) return;
+    const request=native('listFiles',{id:session.id,path});
+    session.browsePending=request;
     try {
-        const result=await native('listFiles',{id:session.id,path});
+        const result=await request;
         if(active!==session.id||session.browseSeq!==seq) return;
         session.cwd=result.cwd; $('file-path').value=result.cwd;
         const list=$('files'); list.replaceChildren();
@@ -136,6 +142,7 @@ async function browse(session,path) {
         }
         $('file-status').textContent=result.limited?'Showing first 500 entries':result.entries.length+' entries';
     } catch(error) { if(active===session.id&&session.browseSeq===seq) $('file-status').textContent=error.message; }
+    finally { if(session.browsePending===request) session.browsePending=null; }
 }
 $('connect-form').addEventListener('submit',async event=>{
     event.preventDefault();

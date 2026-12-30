@@ -28,6 +28,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @CapacitorPlugin(name = "Termux")
 public class TermuxPlugin extends Plugin {
@@ -37,6 +40,10 @@ public class TermuxPlugin extends Plugin {
     private final Map<String, TerminalSession> sessions = new ConcurrentHashMap<>();
     private final Semaphore slots = new Semaphore(MAX_SESSIONS);
     private final ExecutorService worker = Executors.newFixedThreadPool(6);
+    // Slow SFTP replies must not occupy the terminal I/O workers.
+    private final ExecutorService directoryWorker = Executors.newFixedThreadPool(MAX_SESSIONS);
+    private final ScheduledExecutorService directoryDeadlines = Executors.newScheduledThreadPool(MAX_SESSIONS);
+    private static final long DIRECTORY_TIMEOUT_MS = 10000;
     private volatile boolean destroyed;
 
     private static final class TerminalSession {
@@ -44,10 +51,12 @@ public class TermuxPlugin extends Plugin {
         final ChannelShell shell;
         final InputStream in;
         final OutputStream out;
+        final TermuxSessionLifecycle lifecycle = new TermuxSessionLifecycle();
+        final AtomicBoolean listing = new AtomicBoolean();
         TerminalSession(Session ssh, ChannelShell shell, InputStream in, OutputStream out) {
             this.ssh = ssh; this.shell = shell; this.in = in; this.out = out;
         }
-        void disconnect() { shell.disconnect(); ssh.disconnect(); }
+        void disconnect() { try { shell.disconnect(); } finally { ssh.disconnect(); } }
     }
 
     private static int dimension(PluginCall call, String key, int fallback) {
@@ -58,7 +67,10 @@ public class TermuxPlugin extends Plugin {
     private TerminalSession getSession(PluginCall call) {
         String id = call.getString("id", "");
         TerminalSession session = sessions.get(id);
-        if (session == null) call.reject("Terminal is disconnected");
+        if (session == null || session.lifecycle.isClosing()) {
+            call.reject("Terminal is disconnected");
+            return null;
+        }
         return session;
     }
 
@@ -163,39 +175,75 @@ public class TermuxPlugin extends Plugin {
         if (session == null) return;
         String path = call.getString("path", ".");
         if (path.length() > 4096 || path.indexOf('\0') >= 0) { call.reject("Invalid path"); return; }
-        worker.execute(() -> {
-            ChannelSftp sftp = null;
-            try {
-                sftp = (ChannelSftp) session.ssh.openChannel("sftp");
-                sftp.connect(5000);
-                sftp.cd(path);
-                JSArray entries = new JSArray();
-                sftp.ls(".", entry -> {
-                    if (entries.length() >= 500) return ChannelSftp.LsEntrySelector.BREAK;
-                    String name = entry.getFilename();
-                    if (!name.equals(".") && !name.equals("..")) {
-                        JSObject item = new JSObject();
-                        item.put("name", name); item.put("directory", entry.getAttrs().isDir());
-                        item.put("size", entry.getAttrs().getSize());
-                        entries.put(item);
-                    }
-                    return ChannelSftp.LsEntrySelector.CONTINUE;
-                });
-                JSObject result = new JSObject();
-                result.put("cwd", sftp.pwd()); result.put("entries", entries);
-                result.put("limited", entries.length() >= 500);
-                call.resolve(result);
-            } catch (Exception e) { call.reject("Termux directory unavailable"); }
-            finally { if (sftp != null) sftp.disconnect(); }
+        if (!session.listing.compareAndSet(false, true)) {
+            call.reject("Directory request already in progress");
+            return;
+        }
+        try {
+            directoryWorker.execute(() -> {
+                ChannelSftp sftp = null;
+                TermuxListingDeadline deadline = null;
+                JSObject result = null;
+                boolean deliver = true;
+                try {
+                    if (destroyed || session.lifecycle.isClosing()) throw new IllegalStateException("Terminal closed");
+                    sftp = (ChannelSftp) session.ssh.openChannel("sftp");
+                    final ChannelSftp channel = sftp;
+                    deadline = new TermuxListingDeadline(directoryDeadlines, DIRECTORY_TIMEOUT_MS,
+                        channel::disconnect, () -> call.reject("Termux directory request timed out"));
+                    sftp.connect(5000);
+                    sftp.cd(TermuxConnectionConfig.literalSftpPath(path));
+                    JSArray entries = new JSArray();
+                    sftp.ls(".", entry -> {
+                        if (entries.length() >= 500) return ChannelSftp.LsEntrySelector.BREAK;
+                        String name = entry.getFilename();
+                        if (!name.equals(".") && !name.equals("..")) {
+                            JSObject item = new JSObject();
+                            item.put("name", name); item.put("directory", entry.getAttrs().isDir());
+                            item.put("size", entry.getAttrs().getSize());
+                            entries.put(item);
+                        }
+                        return ChannelSftp.LsEntrySelector.CONTINUE;
+                    });
+                    JSObject listing = new JSObject();
+                    listing.put("cwd", sftp.pwd()); listing.put("entries", entries);
+                    listing.put("limited", entries.length() >= 500);
+                    result = listing;
+                } catch (Exception e) {
+                    // Deliver only after releasing the channel and per-session listing guard.
+                } finally {
+                    if (deadline != null) deliver = deadline.finish();
+                    try { if (sftp != null) sftp.disconnect(); }
+                    finally { session.listing.set(false); }
+                }
+                if (deliver) {
+                    if (result == null) call.reject("Termux directory unavailable");
+                    else call.resolve(result);
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            session.listing.set(false);
+            call.reject("Terminal is disconnected");
+        }
+    }
+
+    private void finishSession(String id, TerminalSession session) {
+        session.lifecycle.finish(session::disconnect, () -> {
+            if (sessions.remove(id, session)) slots.release();
         });
     }
 
     @PluginMethod
     public void disconnect(PluginCall call) {
-        TerminalSession session = sessions.remove(call.getString("id", ""));
-        if (session != null) {
-            worker.execute(() -> { try { session.disconnect(); } finally { slots.release(); call.resolve(); } });
-        } else call.resolve();
+        String id = call.getString("id", "");
+        TerminalSession session = sessions.get(id);
+        if (session == null || !session.lifecycle.beginClose()) { call.resolve(); return; }
+        // Keep the session registered until cleanup completes; destruction may cancel queued work.
+        try {
+            worker.execute(() -> { try { finishSession(id, session); } finally { call.resolve(); } });
+        } catch (RejectedExecutionException e) {
+            try { finishSession(id, session); } finally { call.resolve(); }
+        }
     }
 
     @PluginMethod
@@ -237,9 +285,11 @@ public class TermuxPlugin extends Plugin {
     protected void handleOnDestroy() {
         synchronized (sessions) {
             destroyed = true;
-            for (TerminalSession session : sessions.values()) session.disconnect();
-            sessions.clear();
+            for (Map.Entry<String, TerminalSession> entry : sessions.entrySet())
+                finishSession(entry.getKey(), entry.getValue());
         }
+        directoryWorker.shutdownNow();
+        directoryDeadlines.shutdownNow();
         worker.shutdownNow();
         super.handleOnDestroy();
     }
