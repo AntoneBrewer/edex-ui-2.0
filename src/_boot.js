@@ -277,6 +277,14 @@ app.on('ready', async () => {
     signale.pending("Starting multithreaded calls controller...");
     require("./_multithread.js");
 
+    ipc.handle("terminal-capability", (event, port) => {
+        if (!win || event.sender !== win.webContents ||
+            event.senderFrame !== win.webContents.mainFrame) throw new Error("Unauthorized terminal client");
+        const terminal = String(tty.port) === String(port) ? tty : extraTtys?.[String(port)];
+        if (!terminal || !terminal.capability) throw new Error("Terminal not available");
+        return terminal.capability;
+    });
+
     createWindow(settings);
 
     // Support for more terminals, used for creating tabs (currently limited to 4 extra terms)
@@ -289,6 +297,7 @@ app.on('ready', async () => {
     }
 
     ipc.on("ttyspawn", (e, arg) => {
+        if (!win || e.sender !== win.webContents || e.senderFrame !== win.webContents.mainFrame) return;
         let port = null;
         Object.keys(extraTtys).forEach(key => {
             if (extraTtys[key] === null && port === null) {
