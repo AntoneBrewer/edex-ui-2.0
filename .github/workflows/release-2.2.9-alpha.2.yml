@@ -1,0 +1,156 @@
+name: Release 2.2.9 Alpha 2
+
+# One release branch only; this does not publish on ordinary PRs or master pushes.
+on:
+  push:
+    branches:
+      - release/v2.2.9-alpha.2
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-v2.2.9-alpha.2
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/release/v2.2.9-alpha.2'
+    uses: ./.github/workflows/build.yml
+    with:
+      ref: ${{ github.sha }}
+
+  release:
+    if: github.ref == 'refs/heads/release/v2.2.9-alpha.2'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: v2.2.9-alpha.2
+    steps:
+      - name: Download verified build outputs
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Check full package matrix and generate checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=(
+            eDEX-UI-Android-arm64.apk eDEX-UI-Android-x64.apk
+            eDEX-UI-Fedora-aarch64.rpm eDEX-UI-Fedora-x86_64.rpm
+            eDEX-UI-macOS-arm64.pkg eDEX-UI-macOS-x64.pkg
+            eDEX-UI-Ubuntu-arm64.AppImage eDEX-UI-Ubuntu-arm64.deb
+            eDEX-UI-Ubuntu-x86_64.AppImage eDEX-UI-Ubuntu-amd64.deb
+            eDEX-UI-Windows-arm64-Setup.exe eDEX-UI-Windows-arm64.msi
+            eDEX-UI-Windows-x64-Setup.exe eDEX-UI-Windows-x64.msi
+          )
+          cd artifacts
+          for file in "${expected[@]}"; do test -s "$file"; done
+          test "$(find . -maxdepth 1 -type f | wc -l)" -eq "${#expected[@]}"
+          sha256sum "${expected[@]}" > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+
+      - name: Verify Android signing, version and logging before publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_bin="${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools/36.0.0"
+          if [[ ! -x "$sdk_bin/apksigner" || ! -x "$sdk_bin/aapt" ]]; then
+            sdkmanager "build-tools;36.0.0"
+          fi
+          old_cert=355f057e69381e2420657703558749c9c1073112cb7e7b5e60a06732bae25daf
+          mismatch=0
+          for apk in artifacts/eDEX-UI-Android-arm64.apk artifacts/eDEX-UI-Android-x64.apk; do
+            "$sdk_bin/apksigner" verify --verbose --print-certs "$apk" > signer.txt
+            cat signer.txt
+            cert=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' signer.txt)
+            [[ "$cert" =~ ^[a-f0-9]{64}$ ]]
+            [[ "$cert" == "$old_cert" ]] || mismatch=1
+            "$sdk_bin/aapt" dump badging "$apk" > badging.txt
+            python3 - "$apk" <<'PY_APK'
+          import json, re, sys, zipfile
+          from pathlib import Path
+          package = Path("badging.txt").read_text().splitlines()[0]
+          assert re.search(r"name='com\.edex\.ui'", package), package
+          assert re.search(r"versionName='2\.2\.9'", package), package
+          version = re.search(r"versionCode='(\d+)'", package)
+          assert version and int(version.group(1)) >= 22902, package
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              config = json.loads(apk.read("assets/capacitor.config.json"))
+          assert config.get("android", {}).get("loggingBehavior") == "none"
+          print(sys.argv[1], package, "logging disabled")
+          PY_APK
+          done
+          if [[ "$mismatch" == 1 ]]; then
+            printf '%s\n' 'Both final APK signatures were checked against the published Alpha 1 certificate. At least one uses a different signing key; affected Android installations require a clean eDEX-UI install. Back up eDEX settings before removing the old eDEX app. Leave Termux installed.' > android-upgrade-note.md
+          else
+            printf '%s\n' 'Both final APK signatures match Alpha 1 and have a higher version code. In-place update still needs physical-device testing.' > android-upgrade-note.md
+          fi
+
+      - name: Stage and publish alpha release
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Do not overwrite a prior release or move an existing tag.
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Release already exists; inspect it before retrying."
+            exit 1
+          fi
+          if gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Tag already exists; refusing to reuse it."
+            exit 1
+          fi
+          cat > release-notes.md <<'NOTES'
+          ## eDEX-UI 2.0 — 2.2.9 Alpha 2
+
+          - Android now has a real Termux-backed terminal with interactive tabs, touch controls, file browsing, original themes, and device telemetry. Termux must be installed separately and configured according to the README.
+          - Desktop Windows, macOS, Ubuntu and Fedora packages use the improved build staging and authenticated loopback terminal connection.
+          - All six issues from CodeRabbit's review were fixed: stalled SFTP requests, literal directory paths, session cleanup, stale file lists, theme accent colors, and failed terminal tab cleanup.
+          - NEW: a keyboard-focusable × CLOSE button in the upper-right desktop header works in fullscreen and windowed mode. A confirmation warns before ending terminal sessions.
+          - NEW: Android bridge logging is explicitly disabled in the final APKs, including debug builds. Alpha 1 Android debug builds could include sensitive bridge input in local logs; use Alpha 2 instead. If you entered a real Termux password in Alpha 1, change it and avoid sharing raw logs. No credential disclosure has been established.
+
+          ### Downloads
+          | Platform | Architectures | Formats |
+          | --- | --- | --- |
+          | Android | ARM64, x64 | Debug APK |
+          | Windows | ARM64, x64 | EXE, MSI |
+          | macOS | Apple Silicon, Intel | PKG |
+          | Ubuntu | ARM64, x64 | AppImage, DEB |
+          | Fedora | ARM64, x64 | RPM |
+
+          SHA256SUMS.txt contains checksums for all fourteen packages.
+
+          **Android update note:** Alpha builds are debug-signed. Android requires the same signing key for an in-place update. If the signing certificate changed, a clean install of eDEX-UI is needed; back up any local eDEX settings first. Do not uninstall Termux or delete its files.
+
+          **Alpha testing release:** the CI package matrix passes, but physical Android/Termux runtime and desktop installer smoke tests remain outstanding. Android APKs are debug-signed; desktop installers may be unsigned. This is not a production-ready release.
+
+          [Termux setup and platform support](https://github.com/AntoneBrewer/edex-ui-2.0/blob/v2.2.9-alpha.2/README.md#android--termux-setup)
+          NOTES
+          printf '\n### Android package verification\n\n' >> release-notes.md
+          cat android-upgrade-note.md >> release-notes.md
+          # Immutable repositories must have every asset attached before publication.
+          gh release create "$RELEASE_TAG" artifacts/* \
+            --target "$GITHUB_SHA" --title "eDEX-UI 2.0 — 2.2.9 Alpha 2" \
+            --notes-file release-notes.md --draft --prerelease --latest=false
+          gh release view "$RELEASE_TAG" --json tagName,targetCommitish,isDraft,isPrerelease,assets > release.json
+          python - <<'PY_CHECK'
+          import json
+          import os
+          from pathlib import Path
+          info = json.loads(Path("release.json").read_text())
+          assert info["tagName"] == os.environ["RELEASE_TAG"]
+          assert info["targetCommitish"] == os.environ["GITHUB_SHA"]
+          assert info["isDraft"] and info["isPrerelease"]
+          actual = {asset["name"]: asset["size"] for asset in info["assets"]}
+          expected = {file.name: file.stat().st_size for file in Path("artifacts").iterdir() if file.is_file()}
+          assert len(expected) == 15 and actual == expected, (actual, expected)
+          PY_CHECK
+          gh release edit "$RELEASE_TAG" --draft=false --prerelease --latest=false
+          gh release view "$RELEASE_TAG" --json tagName,isDraft,isPrerelease,url,assets

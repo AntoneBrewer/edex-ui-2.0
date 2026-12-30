@@ -4,7 +4,7 @@
 
 ### *Your terminal just called. It wants to look cooler.* 😎
 
-[![Version](https://img.shields.io/badge/version-2.2.8-blue?style=flat-square)](https://github.com/AntoneBrewer/edex-ui-2.0/releases)
+[![Version](https://img.shields.io/badge/version-2.2.9-blue?style=flat-square)](https://github.com/AntoneBrewer/edex-ui-2.0/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-lightgrey?style=flat-square)](#-download)
 [![License](https://img.shields.io/badge/license-GPL--3.0-green?style=flat-square)](LICENSE)
 [![Built with](https://img.shields.io/badge/built%20with-Electron-47848f?style=flat-square)](https://www.electronjs.org/)

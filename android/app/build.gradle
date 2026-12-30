@@ -9,7 +9,8 @@ android {
         applicationId "com.edex.ui"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+        // Alpha 2 release code exceeds Alpha 1 and earlier CI builds.
+        versionCode = Math.max(22902, (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger())
         versionName = appPackage.version
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
