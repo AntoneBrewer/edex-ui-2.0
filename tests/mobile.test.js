@@ -165,3 +165,43 @@ test('Android debug APKs explicitly disable Capacitor bridge logging',()=>{
     const config=JSON.parse(read('capacitor.config.json'));
     assert.equal(config.android.loggingBehavior,'none');
 });
+
+test('desktop has an accessible app close button that confirms before quitting',()=>{
+    const vm=require('node:vm');
+    const source=read('src/_renderer.js');
+    assert.match(source,/<button[^>]*id="close_app"[^>]*type="button"[^>]*aria-label="Close eDEX-UI"[^>]*>× CLOSE<\/button>/);
+    const begin=source.indexOf('// Desktop close button');
+    const end=source.indexOf('// Prevent showing menu',begin);
+    assert.ok(begin>=0 && end>begin);
+    const listeners={};
+    let answer=0, quits=0, prompts=0;
+    const win={};
+    const context=vm.createContext({
+        document:{addEventListener:(name,listener)=>{listeners[name]=listener;}},
+        remote:{
+            getCurrentWindow:()=>win,
+            dialog:{showMessageBoxSync(parent,options){
+                assert.equal(parent,win);
+                assert.equal(options.type,'warning');
+                assert.equal(options.defaultId,0);
+                assert.equal(options.cancelId,0);
+                assert.match(options.detail,/terminal sessions/i);
+                assert.equal(options.buttons[0],'Cancel');
+                assert.equal(options.buttons[1],'Close eDEX-UI');
+                prompts++;
+                return answer;
+            }},
+            app:{quit(){quits++;}}
+        }
+    });
+    vm.runInContext(source.slice(begin,end),context);
+    listeners.click({target:{id:'another_button'}});
+    assert.equal(prompts,0);
+    listeners.click({target:{id:'close_app'}});
+    assert.equal(prompts,1);
+    assert.equal(quits,0);
+    answer=1;
+    listeners.click({target:{id:'close_app'}});
+    assert.equal(prompts,2);
+    assert.equal(quits,1);
+});

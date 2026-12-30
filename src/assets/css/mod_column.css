@@ -58,3 +58,48 @@ section#mod_column_right {
 section#mod_column_right > h3.title {
     right: 0.555vh;
 }
+
+/* Reserve header room for a visible exit control in fullscreen/frameless mode. */
+section#mod_column_right {
+    top: max(2.5vh, 34px);
+    max-height: calc(100% - max(2.5vh, 34px) - 1.5vh);
+}
+
+section#mod_column_right > h3.title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    min-height: 26px;
+    box-sizing: content-box;
+}
+
+section#mod_column_right > h3.title > p {
+    width: auto;
+}
+
+section#mod_column_right > h3.title::before,
+section#mod_column_right > h3.title::after {
+    display: none;
+}
+
+#close_app {
+    appearance: none;
+    flex-shrink: 0;
+    min-height: 24px;
+    padding: 2px 6px;
+    color: inherit;
+    background: var(--color_light_black);
+    border: 1px solid currentColor;
+    border-radius: 2px;
+    font: 600 max(11px, 1.1vh) var(--font_main), sans-serif;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+#close_app:hover, #close_app:focus-visible {
+    color: var(--color_light_black);
+    background: rgb(var(--color_r), var(--color_g), var(--color_b));
+    outline: 2px solid rgb(var(--color_r), var(--color_g), var(--color_b));
+    outline-offset: 1px;
+}
