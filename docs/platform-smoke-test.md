@@ -18,6 +18,7 @@ Never mark untested or platform-restricted features as passed.
 
 - Install debug APK; open layout on portrait and landscape; verify native ABI and available telemetry.
 - Install official Termux; start a loopback-only sshd per README.
+- Use a disposable Termux test password and non-sensitive commands. Confirm no bridge payload logging appears for these test values in Logcat. Do not share raw logs containing credentials.
 - Wrong host key and wrong password must fail; correct values open a real interactive xterm shell.
 - Run `printf 'hello from Termux\\n'`, use input, Ctrl+C, arrow keys, Unicode, and resize.
 - Create separate tabs (max 4), verify independent shell state and close one.

@@ -161,3 +161,7 @@ test('rapid file browsing sends only the latest queued request',async()=>{
     await third;
     assert.equal(el('file-status').textContent,'Latest request failed');
 });
+test('Android debug APKs explicitly disable Capacitor bridge logging',()=>{
+    const config=JSON.parse(read('capacitor.config.json'));
+    assert.equal(config.android.loggingBehavior,'none');
+});
