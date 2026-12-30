@@ -16,6 +16,10 @@ public class TermuxConnectionConfigTest {
     public void rejectsInvalidUsername() { TermuxConnectionConfig.knownHosts("user host", "test-password", fixture); }
     @Test(expected = IllegalArgumentException.class)
     public void rejectsMissingPassword() { TermuxConnectionConfig.knownHosts("u0_a123", "", fixture); }
+    @Test public void escapesLiteralSftpGlobCharacters() {
+        assertEquals("/logs\\*/a\\?/b\\\\c", TermuxConnectionConfig.literalSftpPath("/logs*/a?/b\\c"));
+        assertEquals("/plain path/..", TermuxConnectionConfig.literalSftpPath("/plain path/.."));
+    }
     @Test public void boundsPtyDimensions() {
         assertEquals(2, TermuxConnectionConfig.dimension(-1, 80));
         assertEquals(500, TermuxConnectionConfig.dimension(10000, 80));

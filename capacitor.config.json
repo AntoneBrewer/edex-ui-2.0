@@ -3,6 +3,7 @@
   "appName": "eDEX-UI",
   "webDir": "mobile",
   "android": {
-    "backgroundColor": "#000000"
+    "backgroundColor": "#000000",
+    "loggingBehavior": "none"
   }
 }

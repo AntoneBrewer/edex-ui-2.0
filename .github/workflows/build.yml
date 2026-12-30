@@ -76,6 +76,20 @@ jobs:
           test -s artifacts/eDEX-UI-Android-arm64.apk
           test -s artifacts/eDEX-UI-Android-x64.apk
 
+      - name: Verify packaged Android logging policy
+        run: |
+          python3 - <<'PY_CHECK'
+          import json
+          import zipfile
+          from pathlib import Path
+          for apk in sorted(Path("artifacts").glob("eDEX-UI-Android-*.apk")):
+              with zipfile.ZipFile(apk) as archive:
+                  config = json.loads(archive.read("assets/capacitor.config.json"))
+              if config.get("android", {}).get("loggingBehavior") != "none":
+                  raise SystemExit(f"{apk}: sensitive bridge logging is not disabled")
+              print(f"{apk}: Android bridge logging disabled")
+          PY_CHECK
+
       - name: Upload Android ARM64 package
         uses: actions/upload-artifact@v4
         with:

@@ -350,7 +350,7 @@ async function initUI() {
         <h1 id="main_shell_greeting"></h1>
     </section>
     <section class="mod_column" id="mod_column_right">
-        <h3 class="title"><p>PANEL</p><p>NETWORK</p></h3>
+        <h3 class="title"><p>NETWORK</p><button id="close_app" type="button" aria-label="Close eDEX-UI" title="Close eDEX-UI">× CLOSE</button></h3>
     </section>`;
 
     await _delay(10);
@@ -604,8 +604,9 @@ window.focusShellTab = number => {
                 };
 
                 document.getElementById("shell_tab"+number).innerHTML = `<p>::${port}</p>`;
+                const spawnedTerminal = window.term[number];
                 setTimeout(() => {
-                    window.focusShellTab(number);
+                    if (window.term[number] === spawnedTerminal) window.focusShellTab(number);
                 }, 500);
             }
         });
@@ -1117,6 +1118,22 @@ window.addEventListener("focus", () => {
 
 window.addEventListener("blur", () => {
     globalShortcut.unregisterAll();
+});
+
+// Desktop close button; use delegation because startup rebuilds the body markup.
+document.addEventListener("click", e => {
+    if (e.target.id !== "close_app") return;
+    const choice = remote.dialog.showMessageBoxSync(remote.getCurrentWindow(), {
+        type: "warning",
+        title: "Close eDEX-UI",
+        message: "Close eDEX-UI?",
+        detail: "Running terminal sessions will be ended.",
+        buttons: ["Cancel", "Close eDEX-UI"],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true
+    });
+    if (choice === 1) remote.app.quit();
 });
 
 // Prevent showing menu, exiting fullscreen or app with keyboard shortcuts

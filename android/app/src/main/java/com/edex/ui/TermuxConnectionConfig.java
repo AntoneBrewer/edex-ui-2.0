@@ -15,6 +15,10 @@ final class TermuxConnectionConfig {
         return "[" + HOST + "]:" + PORT + " " + parts[0] + " " + parts[1] + "\n";
     }
 
+    static String literalSftpPath(String path) {
+        return path.replace("\\", "\\\\").replace("*", "\\*").replace("?", "\\?");
+    }
+
     static int dimension(Integer value, int fallback) {
         return Math.max(2, Math.min(500, value == null ? fallback : value));
     }

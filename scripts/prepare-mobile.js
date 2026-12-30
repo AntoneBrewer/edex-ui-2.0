@@ -15,7 +15,7 @@ const themes = {};
 for (const name of ['tron', 'blade', 'tron-disrupted', 'cyborg', 'navy']) {
     const source = JSON.parse(fs.readFileSync(path.join(root, 'src/assets/themes', name + '.json')));
     themes[name] = {
-        accent: 'rgb(' + [source.r, source.g, source.b].join(',') + ')',
+        accent: 'rgb(' + [source.colors.r, source.colors.g, source.colors.b].join(',') + ')',
         terminal: source.terminal,
         colors: source.colors
     };
